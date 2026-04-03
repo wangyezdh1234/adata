@@ -5,13 +5,14 @@
 @desc: adata 请求工具类
 @author: 1nchaos
 @time:2023/3/30
-@log: 封装请求次数
+@log: 封装请求次数，增加频率限制功能
 """
 
 import threading
 import time
 
 import requests
+from adata.common.utils.rate_limiter import get_rate_limiter
 
 
 class SunProxy(object):
@@ -42,9 +43,22 @@ class SunProxy(object):
 
 
 class SunRequests(object):
-    def __init__(self, sun_proxy: SunProxy = None) -> None:
+    def __init__(self, sun_proxy: SunProxy = None, 
+                 rate_limit: bool = True,
+                 max_requests: int = 30,
+                 time_window: float = 60) -> None:
+        """
+        :param sun_proxy: 代理配置
+        :param rate_limit: 是否启用频率限制，默认True
+        :param max_requests: 频率限制-最大请求数，默认30次/分钟
+        :param time_window: 频率限制-时间窗口（秒），默认60秒
+        """
         super().__init__()
         self.sun_proxy = sun_proxy
+        self.rate_limit = rate_limit
+        self.max_requests = max_requests
+        self.time_window = time_window
+        self._rate_limiter = get_rate_limiter()
 
     def request(self, method='get', url=None, times=3, retry_wait_time=1588, proxies=None, wait_time=None, **kwargs):
         """
@@ -58,6 +72,11 @@ class SunRequests(object):
         :param kwargs: 其它 requests 参数，用法相同
         :return: res
         """
+        # 0. 频率限制检查
+        if self.rate_limit and url:
+            domain = self._rate_limiter._get_domain(url)
+            self._rate_limiter._wait_if_needed(domain, self.max_requests, self.time_window)
+        
         # 1. 获取设置代理
         proxies = self.__get_proxies(proxies)
         # 2. 请求数据结果
@@ -90,4 +109,11 @@ class SunRequests(object):
         return proxies
 
 
-sun_requests = SunRequests()
+# 默认实例（启用频率限制）
+sun_requests = SunRequests(rate_limit=True, max_requests=30, time_window=60)
+
+# 高频实例（限制较宽松，用于限制较少的数据源）
+sun_requests_fast = SunRequests(rate_limit=True, max_requests=50, time_window=60)
+
+# 低频实例（限制较严格，用于限制较多的数据源）
+sun_requests_slow = SunRequests(rate_limit=True, max_requests=20, time_window=60)
